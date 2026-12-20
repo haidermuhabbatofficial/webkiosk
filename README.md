@@ -1,51 +1,76 @@
 # Kiosk
 
-Ek single-file kiosk app jo browser ko **ek hi website** pe lock kar deta hai. Har device pe khud
-start hota hai, aur exit karne ke liye 4-digit PIN maangta hai. Output sirf ek `index.html` hai —
-fonts, icons aur images sab usi mein inline hain, isliye kahin bhi chal jata hai.
+Ek single-file kiosk app jo browser ko **ek hi website** pe lock kar deta hai, ya users ko unke
+assigned apps ka desktop deta hai. Windows ke liye portable **Kiosk.exe** aur download website
+bhi isi project se banti hai.
 
-## Features
+## Kya-kya hai
 
-- **Ek website lock** — links, redirects aur pop-ups dusri sites pe jaane se block ho jate hain.
-- **4-digit exit PIN** — PBKDF2 (600k iterations) se hash hota hai, PIN kabhi save nahi hota.
-- **Reload-proof** — tab refresh karo to kiosk band nahi hota.
-- **5 galat PIN = 30s cooldown** — cooldown reload ke baad bhi rehta hai.
-- **Fullscreen start, wallpaper options, 12/24-hour clock.**
-- **Deploy link** — website aur PIN ek URL mein set, phir har system pe ek click.
-- **Windows guide** — device-level lock ke liye Assigned Access ke steps app ke andar.
+| Cheez | Kahan | Kaise banti hai |
+| --- | --- | --- |
+| Product website | `dist/index.html` (root) | `npm run build` |
+| Web kiosk | `dist/app/index.html` aur `index.html#/app` | `npm run build` |
+| Windows app | `dist/downloads/Kiosk.exe` (+ `.sha256`) | `npm run build:exe` |
+| Sab kuch ek baar mein | teeno files | `npm run build:all` |
 
-## GitHub pe chalana
+`Kiosk.exe` ek portable 64-bit Windows launcher hai. Uske andar poora kiosk (single HTML file)
+embedded hota hai; chalte waqt woh khud ko `%LOCALAPPDATA%\Kiosk\index.html` pe nikal kar
+Microsoft Edge ya Google Chrome me full-screen app window me kholta hai. Na installer chahiye,
+na Node.js, na admin rights. `Kiosk.exe --self-test` sirf extract karke verify karta hai.
 
-### 1. Repo banao aur push karo
+## Website
+
+Root URL par product website hai — hero, features, dono kiosk types, screenshots, download,
+GitHub setup aur FAQ. "Open web kiosk" `/app/` pe le jata hai. Local file (`file://`) se kholo
+ya `?url=` / `?pin=` / `?mode=` wala deploy link kholo, to seedha kiosk hi khulta hai — isliye
+purane deploy links aur `index.html` se chalne wala kiosk pehle jaise kaam karte hain.
+
+## GitHub pe deploy (website + executable ek saath)
+
+Push karo, phir **Settings → Pages → Source → GitHub Actions**. Workflow khud:
+
+1. `npm ci` aur `npm run build` karta hai (website + web kiosk)
+2. MinGW-w64 install karke `npm run build:exe` se **Kiosk.exe** banata hai
+3. Phir se build karke website me fresh exe daalta hai
+4. `dist/` ko GitHub Pages pe publish karta hai
+
+Live hone ke baad:
+
+```
+https://<USERNAME>.github.io/<REPO>/                    website
+https://<USERNAME>.github.io/<REPO>/app/                web kiosk
+https://<USERNAME>.github.io/<REPO>/downloads/Kiosk.exe download
+```
+
+Deploy link (website aur apps dono):
+
+```
+https://<USERNAME>.github.io/<REPO>/?url=https%3A%2F%2Fexample.com&pin=4821
+https://<USERNAME>.github.io/<REPO>/?mode=apps&pin=4821
+```
+
+`Kiosk.exe` unsigned hai, isliye download karne par Windows SmartScreen "More info → Run anyway"
+maang sakta hai. Checksum `downloads/Kiosk.exe.sha256` me milta hai.
+
+## Local build
 
 ```bash
-git init
-git add .
-git commit -m "Kiosk app"
-git branch -M main
-git remote add origin https://github.com/<USERNAME>/<REPO>.git
-git push -u origin main
+npm install
+npm run dev        # http://localhost:5173/  (site)  aur  /app  (kiosk)
+npm run build      # dist/index.html + dist/app/index.html
+npm run build:exe  # dist/downloads/Kiosk.exe (pehle build hona chahiye)
+npm run build:all  # sab kuch
 ```
 
-`.gitignore` already `node_modules` aur `dist` ko bahar rakhta hai.
+`npm run build:exe` ke liye MinGW-w64 cross-compiler chahiye (Linux/WSL/Git Bash):
 
-### 2. Pages enable karo
-
-Repo mein jao: **Settings → Pages → Build and deployment → Source → GitHub Actions**.
-
-Workflow `.github/workflows/deploy.yml` already hai. `main` pe push karte hi build hoke deploy ho
-jayega. **Actions** tab mein run ka status dikhega.
-
-### 3. Link lo
-
-Deploy hone ke baad site yahan hogi:
-
-```
-https://<USERNAME>.github.io/<REPO>/
+```bash
+sudo apt-get install gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64
 ```
 
-App **relative paths** use karta hai aur sab kuch ek file mein hai, isliye repo name subpath pe
-bhi sab theek chalta hai.
+Icon SVG se banaya gaya hai (`scripts/exe/kiosk-icon.svg` → `kiosk.ico`, ImageMagick se). EXE ka
+C source `scripts/exe/main.c` me hai; wahan sirf Win32 API aur C runtime use hota hai, koi
+extra DLL nahi.
 
 ## Deploy link — multiple systems
 
@@ -105,6 +130,53 @@ aur apps assign karo. Multi-app kiosk jaisa, par browser ke andar.
 
 Windows ka asli multi-app kiosk Windows Enterprise/Education aur Assigned Access XML maangta hai —
 app ke andar **How it works → Windows kiosk setup** mein steps hain.
+
+## Windows pe auto install (GitHub link se)
+
+Code GitHub pe push hone ke baad har kiosk PC pe sirf ek line chalani hai. PowerShell kholo
+(Start menu → PowerShell) aur apne `USERNAME/REPO` ke saath ye paste karo:
+
+```powershell
+[Net.ServicePointManager]::SecurityProtocol = 'Tls12'; & ([scriptblock]::Create((iwr -UseBasicParsing 'https://raw.githubusercontent.com/USERNAME/REPO/main/scripts/setup-windows.ps1').Content)) -Repo 'USERNAME/REPO'
+```
+
+Yeh script khud hi:
+
+- GitHub se project download karti hai
+- Node.js na ho ya purana ho to latest LTS install karti hai (winget se, warna nodejs.org ka MSI)
+- `npm ci` (zaroorat ho to `npm install`) aur `npm run build` chalati hai
+- bani hui single-file app `%LOCALAPPDATA%\Kiosk\index.html` pe rakhti hai
+- Desktop pe **Kiosk** shortcut banati hai jo Edge me fullscreen app window kholta hai
+
+Beech me website URL aur 4-digit PIN poochhegi. Pehle se dene ke liye:
+
+```powershell
+... -Repo 'USERNAME/REPO' -Site 'https://example.com' -Pin 4821
+```
+
+| Option | Kaam |
+| --- | --- |
+| `-Site 'https://example.com'` | website kiosk (Option A) |
+| `-Site apps` | apps kiosk (sign-in + users + apps, Option B) |
+| `-Pin 4821` | exit PIN pehle se set |
+| `-Startup` | login pe kiosk khud khule |
+| `-NoLaunch` | install ke baad kiosk na khule |
+| `-Branch master` | default branch `main` se alag ho |
+| `-InstallDir 'D:\Kiosk'` | app file ki jagah badlo |
+| `-NonInteractive` | koi sawaal na poochho |
+
+Ya repo clone/download karke **`SETUP-WINDOWS.cmd`** pe double-click karo — wahi script project
+folder ke andar se chalti hai.
+
+Zaroori baatein:
+
+- **Repo public hona chahiye** — private repo ho to clone karke `SETUP-WINDOWS.cmd` chalao.
+- Har PC pe Node.js ek baar install hota hai aur build hota hai. Uske baad kiosk ke liye Node ki
+  zaroorat nahi; `index.html` akeli file kaafi hai.
+- Script Windows ke Assigned Access settings nahi badalti; poori device lock ke liye woh alag se
+  karni hogi (app ke andar **How it works → Windows kiosk setup**).
+- GitHub Pages pe app kholne par **How it works → Windows kiosk setup** me yahee command aur repo
+  ka link khud dikhta hai — Pages apna repo pehchaan leta hai.
 
 ## Kaise lock hota hai
 
